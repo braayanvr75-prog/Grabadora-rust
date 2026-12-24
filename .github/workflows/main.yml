@@ -1,0 +1,33 @@
+name: Compilar APK
+on:
+  push:
+    paths: ['grabador.zip', '.github/workflows/build.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -o grabador.zip -d proyecto
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.10.2' }
+      - name: Compilar Rust
+        working-directory: proyecto/rust
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+          cargo install cargo-ndk --version 3.5.4 --locked
+          cargo ndk -t arm64-v8a -t armeabi-v7a --platform 28 -o ../app/src/main/jniLibs build --release
+      - name: Compilar APK
+        working-directory: proyecto
+        run: gradle :app:assembleRelease --no-daemon
+      - name: Publicar en Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp proyecto/app/build/outputs/apk/release/app-release.apk Grabador.apk
+          gh release create "v${{ github.run_number }}-${{ github.run_attempt }}" Grabador.apk --title "Grabador v${{ github.run_number }}" --notes "APK compilado automáticamente"
